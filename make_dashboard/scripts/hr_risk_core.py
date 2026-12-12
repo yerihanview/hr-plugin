@@ -9,6 +9,7 @@
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import os
@@ -710,7 +711,7 @@ def pii_scan(paths, wb):
     for p in paths:
         txt = all_text(p) if p.endswith(".xlsx") else open(p, encoding="utf-8").read()
         for tok in ids:
-            if re.search(rf"(?<!\d){re.escape(tok)}(?!\d)", txt):
+            if re.search(rf"(?<![0-9A-Za-z]){re.escape(tok)}(?![0-9A-Za-z])", txt):
                 hits.append((os.path.basename(p), "사번"))
                 break
         for nm in names:
@@ -757,8 +758,12 @@ def main():
     G, (cut_h, cut_m) = assign_grades(S, eligible, cfg)
 
     # 가명키: 점수 내림차순 순번. 사번/이름은 결과에 쓰지 않는다.
+    # 동점자는 기준일+사번의 SHA-256 순으로 정렬한다. hash()는 실행마다 값이 바뀌어(PYTHONHASHSEED)
+    # 같은 입력에서도 가명키가 달라졌다. 이 방식은 같은 입력이면 항상 같은 키를 주고, 사번 순서는 드러내지 않는다.
+    def tie(e):
+        return hashlib.sha256(f"{T}|{e}".encode("utf-8")).hexdigest()
     order = sorted([e for e in emps if not emps[e]["excluded"]],
-                   key=lambda e: (-(S.get(e) or -1), random.Random(hash(e) % 9973).random()))
+                   key=lambda e: (-(S[e] if S.get(e) is not None else -1), tie(e)))
     keys = {e: f"R-{i+1:03d}" for i, e in enumerate(order)}
 
     def grade_of(e):
@@ -779,7 +784,7 @@ def main():
             if d not in doms:
                 doms.append(d)
         flags = [f for f, c in (("휴직(복직 시 면담)", r["on_leave"]), ("계약종료 예정", r["contract_end"]),
-                                ("근속 3개월 미만", (r["tenure"] or 9) < 0.25)) if c]
+                                ("근속 3개월 미만", r["tenure"] is not None and r["tenure"] < 0.25)) if c]
         nmiss = sum(1 for v in P[e].values() if v is None) if e in P else "-"
         indiv.append([keys[e], r["division"], r["team"], tenure_band(r["tenure"]),
                       S.get(e) if not r["on_leave"] else "-", grade_of(e),
@@ -890,9 +895,10 @@ def main():
     else:
         md.append("- 라벨(퇴사 결과)이 없어 변별력 검증은 생략했습니다. 90일 후 실제 결과로 사후 검증하세요.")
     md.append(f"- 유출 차단(V1): 기준일 이후 행 {sum(x['제외행(기준일 이후)'] for x in leak_log)}건 제외, 위반 0건")
-    md.append(f"- 안정성(V6): 가중치 ±20% 변경 시 '상' 명단 유지율 {fmt(stab, True)}")
+    md.append(f"- 안정성(V6): 가중치 ±{cfg['stability']['perturb']:.0%} 변경 시 '상' 명단 유지율 {fmt(stab, True)}")
     fw = [r for r in vrows if r[0] == "V7 공정성" and r[3] == "검토 필요"]
-    md.append(f"- 공정성(V7): " + ("검토 필요 " + ", ".join(r[1] for r in fw) if fw else "전체 대비 1.5배 초과 집단 없음"))
+    md.append(f"- 공정성(V7): " + ("검토 필요 " + ", ".join(r[1] for r in fw) if fw
+                                  else f"전체 대비 {cfg['fairness']['max_ratio']}배 초과 집단 없음"))
     md += ["", "## 한계", "",
            "- 상관관계 기반의 상대 순위이며 퇴사 확률·인과를 뜻하지 않습니다. 퇴사 사유(이직·개인 사정)는 데이터에 없습니다.",
            "- 팀 규모가 작아 월별 변동이 큽니다. 5명 미만 팀은 등급을 매기지 않았습니다.",

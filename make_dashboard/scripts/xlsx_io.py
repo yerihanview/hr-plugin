@@ -155,6 +155,25 @@ def write_workbook(path, sheets):
 
 
 def all_text(path):
-    """PII 점검용: xlsx 안의 모든 XML 텍스트를 하나의 문자열로 반환."""
+    """PII 점검용: xlsx 안의 셀 값·시트 이름을 한 줄에 하나씩 반환.
+
+    XML 원문을 그대로 검사하면 셀 주소(r="A101"), 시트 번호 같은 구조 값이 숫자 사번과 겹쳐
+    개인정보로 오탐된다. 그래서 사람이 보는 값(<t>, <v> 텍스트, 시트 이름)만 꺼낸다.
+    """
     z = zipfile.ZipFile(path)
-    return "\n".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith(".xml"))
+    out = []
+    for n in z.namelist():
+        if not n.endswith(".xml"):
+            continue
+        try:
+            root = ET.fromstring(z.read(n))
+        except ET.ParseError:
+            out.append(z.read(n).decode("utf-8", "ignore"))  # 해석할 수 없으면 원문 전체를 검사(보수적)
+            continue
+        for el in root.iter():
+            tag = el.tag.rsplit("}", 1)[-1]
+            if tag in ("t", "v") and el.text:
+                out.append(el.text)
+            elif tag == "sheet" and el.get("name"):
+                out.append(el.get("name"))
+    return "\n".join(out)

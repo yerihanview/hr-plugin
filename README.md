@@ -10,6 +10,6 @@
 ## 설치
 
 ```
-/plugin marketplace add C:\dev\thecircle\hr-plugin
+/plugin marketplace add yerihanview/hr-plugin
 /plugin install hr-plugin@hr-team
 ```

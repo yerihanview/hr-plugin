@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from xlsx_io import read_workbook  # noqa: E402
-import hr_risk_core as core  # noqa: E402  (hr-risk 0.1.1 원본 사본, 수정하지 않음)
+import hr_risk_core as core  # noqa: E402  (hr-risk/scripts/hr_risk.py 사본, 직접 수정하지 말고 원본을 복사)
 
 RESULT_SHEETS = {"안내", "개인별_리스크", "조직별_리스크", "검증"}
 SCORE_COL = "확인 우선순위 점수(확률 아님)"
@@ -112,7 +112,7 @@ def read_keymap(path):
 
 def verify_keymap(km, people, src, rules):
     """매핑이 이 결과 엑셀과 같은 실행에서 나왔는지 확인한다: 팀·점수·근거1이 모두 일치해야 한다.
-    (hr-risk는 동점자 순번을 실행마다 다르게 매기므로, 다른 실행의 매핑은 이름을 엉뚱한 사람에게 붙인다)"""
+    (입력 파일이 조금만 달라도 가명키 순번이 바뀌므로, 다른 실행의 매핑은 이름을 엉뚱한 사람에게 붙인다)"""
     bad = 0
     for p in people:
         k = p["가명키"]
@@ -279,7 +279,7 @@ def build_trend(src, cfg):
 
 
 # ------------------------------------------------------------------ 검증 / 상세
-def parse_validation(wb):
+def parse_validation(wb, targets):
     rows = wb["검증"]
     v3 = [r for r in rows if r.get("단계") == "V3 변별력"]
     lift = next((r.get("결과") for r in v3 if "lift" in r.get("항목", "")), None)
@@ -287,7 +287,7 @@ def parse_validation(wb):
     if not v3:
         banner = {"level": "nolabel", "text": "퇴사 결과(라벨)가 아직 없어 변별력 검증 전입니다. 90일 뒤 실제 결과로 사후 검증이 필요합니다."}
     elif any(r.get("판정/비고") == "미달" for r in v3):
-        banner = {"level": "fail", "text": f"변별력 기준 미달 (lift {lift} / 상+중 재현율 {rec}, 목표 lift ≥ 2.0 · 재현율 ≥ 50%). "
+        banner = {"level": "fail", "text": f"변별력 기준 미달 (lift {lift} / 상+중 재현율 {rec}, 목표 lift ≥ {targets['lift_high']} · 재현율 ≥ {targets['recall_high_mid']:.0%}). "
                                           "이번 등급은 참고용으로만 보세요. 상세는 ⑤ 상세 분석 정보를 확인하세요."}
     else:
         banner = {"level": "ok", "text": ""}
@@ -391,7 +391,7 @@ def main():
     if src and not km_ok:
         reasons["metrics"] = "가명키 매핑이 없어 개인별 실제 지표를 연결할 수 없습니다. 전사 평균과 조직 지표만 표시합니다."
 
-    banner, fair = parse_validation(wb)
+    banner, fair = parse_validation(wb, rules["targets"])
     salt = memo_salt(os.path.join(ROOT, "config"))
 
     # ---- 개인 목록 (HR 전용)
